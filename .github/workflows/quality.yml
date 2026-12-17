@@ -1,0 +1,47 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+name: Required quality
+on:
+  push:
+    branches: ['**']
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  preflight:
+    runs-on: ubuntu-24.04
+    container: ghcr.io/cpeter1207/rpt-advanced-quality-debian13:latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Check packaging and contract test sources
+        shell: bash
+        run: |
+          for script in build-package.sh tests/*.sh; do bash -n "$script"; done
+          shellcheck build-package.sh tests/*.sh
+          ruff check tests/*.py
+          ruff format --check tests/*.py
+  package:
+    if: github.event_name == 'pull_request'
+    needs: preflight
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    container: ghcr.io/cpeter1207/rpt-advanced-quality-debian13:latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Check the installed pack with the signed native catalog v1 runtime
+        shell: bash
+        env:
+          EXPECTED_ARCH: ${{ matrix.arch }}
+        run: |
+          test "$(dpkg --print-architecture)" = "$EXPECTED_ARCH"
+          bash tests/check-signed.sh
